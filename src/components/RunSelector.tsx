@@ -41,13 +41,13 @@ export function RunSelector({
   const activeCount = runs.filter((run) => !isRunEnded(run)).length;
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/80 px-4 py-3">
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e2e8e5] bg-white px-5 py-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_4px_12px_rgba(16,24,40,0.03)]">
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
         <label
           htmlFor="run-selector"
-          className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400"
+          className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#2563eb]"
         >
-          <Layers className="h-4 w-4 text-sky-400" aria-hidden="true" />
+          <Layers className="h-4 w-4 text-[#16805c]" aria-hidden="true" />
           <span>Execution Run</span>
         </label>
 
@@ -60,7 +60,7 @@ export function RunSelector({
               onSelectRun(value === "" ? null : value);
             }}
             disabled={isLoading && runs.length === 0}
-            className="w-full appearance-none rounded-lg border border-slate-700 bg-slate-950 py-2 pl-3 pr-9 font-mono text-xs text-slate-100 shadow-sm transition-colors hover:border-slate-600 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 disabled:cursor-not-allowed disabled:opacity-60"
+            className="w-full appearance-none rounded-lg border border-[#d5dfdb] bg-[#f8faf9] py-2 pl-3 pr-9 font-mono text-xs text-[#111827] transition-colors hover:border-[#b7c7c1] focus:border-[#113028] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#113028]/15 disabled:cursor-not-allowed disabled:opacity-60"
           >
             <option value="">
               {`All Runs (${activeCount} Active / ${runs.length} Total)`}
@@ -75,7 +75,7 @@ export function RunSelector({
             })}
           </select>
           <ChevronDown
-            className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+            className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748b]"
             aria-hidden="true"
           />
         </div>
@@ -87,25 +87,25 @@ export function RunSelector({
             <span
               className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-semibold ${
                 isRunEnded(selectedRun)
-                  ? "border-slate-700 bg-slate-800 text-slate-300"
-                  : "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                  ? "border-slate-200 bg-slate-100 text-slate-600"
+                  : "border-emerald-200 bg-emerald-50 text-emerald-800"
               }`}
             >
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
                   isRunEnded(selectedRun)
                     ? "bg-slate-400"
-                    : "animate-pulse bg-emerald-400"
+                    : "animate-pulse bg-emerald-500"
                 }`}
               />
               {isRunEnded(selectedRun) ? "Ended" : "Active"}
             </span>
-            <span className="hidden font-mono text-slate-400 md:inline">
+            <span className="hidden font-mono text-[#64748b] md:inline">
               {`Started ${formatTimestamp(selectedRun.started_at)}`}
             </span>
           </>
         ) : (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 font-medium text-sky-300">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 font-medium text-[#2563eb]">
             <Activity className="h-3.5 w-3.5" aria-hidden="true" />
             {isLoading && runs.length === 0
               ? "Loading runs..."

@@ -19,17 +19,17 @@ export function DisconnectedBanner({
     <div
       role="status"
       aria-live="polite"
-      className="sticky top-0 z-50 flex items-center justify-center gap-2.5 border-b border-red-500/50 bg-red-950/95 px-4 py-2 text-xs font-medium text-red-100 backdrop-blur"
+      className="sticky top-0 z-50 flex items-center justify-center gap-2.5 border-b border-red-200 bg-red-50/95 px-4 py-2 text-xs font-medium text-red-900 backdrop-blur"
     >
       <Loader2
-        className="h-4 w-4 shrink-0 animate-spin text-red-300"
+        className="h-4 w-4 shrink-0 animate-spin text-red-600"
         aria-hidden="true"
       />
       <span>
         Backend stream disconnected. Reconnecting via SSE (Last-Event-ID)...
       </span>
       {connectionError && (
-        <span className="hidden font-mono text-[11px] text-red-300/80 md:inline">
+        <span className="hidden font-mono text-[11px] text-red-700/80 md:inline">
           {`(${connectionError})`}
         </span>
       )}
