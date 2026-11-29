@@ -25,21 +25,14 @@ export function useEventStream(
   const [reconnectTick, setReconnectTick] = useState<number>(0);
 
   const seenIdsRef = useRef<Set<number>>(new Set());
-  const activeKeyRef = useRef<string>("");
 
   useEffect(() => {
     const seenIds = seenIdsRef.current;
-    const streamKey = `${apiBaseUrl}::${runId ?? "__all__"}`;
-    const isNewTarget = activeKeyRef.current !== streamKey;
-
-    if (isNewTarget) {
-      activeKeyRef.current = streamKey;
-      seenIds.clear();
-      setEvents([]);
-      setLastEventId(null);
-      setIsConnected(false);
-      setConnectionError(null);
-    }
+    seenIds.clear();
+    setEvents([]);
+    setLastEventId(null);
+    setIsConnected(false);
+    setConnectionError(null);
 
     const baseUrl = apiBaseUrl.replace(/\/+$/, "");
     const url = runId
@@ -47,7 +40,6 @@ export function useEventStream(
       : `${baseUrl}/api/stream?backfill=200`;
 
     let retryTimer: number | null = null;
-    let isRetrying = false;
     const es = new EventSource(url);
 
     es.onopen = () => {
@@ -94,7 +86,6 @@ export function useEventStream(
       if (es.readyState === EventSource.CLOSED && retryTimer === null) {
         retryTimer = window.setTimeout(() => {
           retryTimer = null;
-          isRetrying = true;
           setReconnectTick((tick) => tick + 1);
         }, CLOSED_RETRY_DELAY_MS);
       }
@@ -106,14 +97,11 @@ export function useEventStream(
       }
       es.removeEventListener("reset", handleReset);
       es.close();
-      if (!isRetrying) {
-        activeKeyRef.current = "";
-        seenIds.clear();
-        setEvents([]);
-        setLastEventId(null);
-      }
+      seenIds.clear();
+      setEvents([]);
+      setLastEventId(null);
     };
-}, [runId, apiBaseUrl, reconnectTick]);
+  }, [runId, apiBaseUrl, reconnectTick]);
 
 return {
   events,
