@@ -1,118 +1,85 @@
-"use client";
+import clsx from 'clsx'
+import type { EventType, StoredEvent } from '../types/types'
+import { hasExactLoop } from '../utils/events'
+import { formatTimestamp } from '../utils/format'
+import { ExactLoopBadge } from './ExactLoopBadge'
 
-import { Clock, Cpu, Globe, Wrench } from "lucide-react";
-import { ExactLoopBadge } from "@/components/ExactLoopBadge";
-import type { StoredEvent } from "@/types/types";
-
-export interface EventCardProps {
-  event: StoredEvent;
+const TYPE_BADGE_STYLES: Partial<Record<EventType, string>> = {
+  LLM_CALL: 'bg-purple-500/15 text-purple-300 ring-purple-500/40',
+  TOOL_EXECUTION: 'bg-blue-500/15 text-blue-300 ring-blue-500/40',
 }
 
-function formatEventTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleTimeString(undefined, {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    fractionalSecondDigits: 3,
-    hour12: false,
-  });
+function eventTitle(event: StoredEvent): string {
+  if (event.event_type === 'LLM_CALL') {
+    return [event.provider, event.model].filter(Boolean).join(' · ') || 'LLM call'
+  }
+  return event.tool_name ?? 'Unknown tool'
+}
+
+interface EventCardProps {
+  event: StoredEvent
 }
 
 export function EventCard({ event }: EventCardProps) {
-  const isError = event.status === "ERROR";
-  const hasExactLoop = event.detection_flags.includes("EXACT_LOOP");
-  const isTransport = event.is_transport_detail === true;
-
-  const borderClass = isError
-    ? "border-red-400"
-    : hasExactLoop
-      ? "border-amber-400"
-      : "border-[#e2e8e5]";
-
-  const containerClass = isTransport
-    ? `ml-6 rounded-xl border ${borderClass} bg-[#f8faf9] p-3.5 opacity-85 transition-colors`
-    : `rounded-xl border ${borderClass} bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.03)] transition-colors`;
+  const isLoop = hasExactLoop(event)
+  const isError = event.status === 'ERROR'
 
   return (
-    <article className={containerClass}>
-      {hasExactLoop && (
-        <ExactLoopBadge
-          toolName={event.tool_name}
-          argumentsHash={event.arguments_hash}
-        />
+    <article
+      className={clsx(
+        'space-y-3 rounded-lg border bg-slate-800/60 p-3 transition-colors',
+        isLoop ? 'border-amber-500' : isError ? 'border-red-500' : 'border-slate-700',
+      )}
+    >
+      {isLoop && <ExactLoopBadge toolName={event.tool_name} argumentsHash={event.arguments_hash} />}
+
+      <header className="flex flex-wrap items-center gap-2 text-sm">
+        <span
+          className={clsx(
+            'rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold ring-1 ring-inset',
+            TYPE_BADGE_STYLES[event.event_type] ?? 'bg-slate-500/15 text-slate-300 ring-slate-500/40',
+          )}
+        >
+          {event.event_type}
+        </span>
+        <span className="font-medium text-slate-100">{eventTitle(event)}</span>
+        {event.step_id && <span className="font-mono text-xs text-slate-500">step {event.step_id}</span>}
+        {/* TODO(contract): confirm what is_transport_detail means and how it should be shown. */}
+        {event.is_transport_detail && (
+          <span className="rounded bg-slate-700/60 px-1.5 py-0.5 text-[11px] text-slate-400">transport detail</span>
+        )}
+        <time dateTime={event.timestamp} className="ml-auto text-xs tabular-nums text-slate-400">
+          {formatTimestamp(event.timestamp)}
+        </time>
+      </header>
+
+      {/* Rendered as text, never HTML: previews come from agent tool arguments. */}
+      {event.arguments_preview && (
+        <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded bg-slate-950 p-2 font-mono text-xs text-slate-300">
+          {event.arguments_preview}
+        </pre>
       )}
 
-      {/* Top row: Type/Transport badge, tool/provider, timestamp */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          {isTransport ? (
-            <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-wide text-slate-600">
-              <Globe className="h-3 w-3" aria-hidden="true" />
-              <span>HTTP TRANSPORT DETAIL</span>
-            </span>
-          ) : event.event_type === "LLM_CALL" ? (
-            <span className="inline-flex items-center gap-1.5 rounded-md border border-purple-200 bg-purple-50 px-2 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-wide text-purple-700">
-              <Cpu className="h-3 w-3" aria-hidden="true" />
-              <span>LLM_CALL</span>
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1.5 rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-wide text-blue-700">
-              <Wrench className="h-3 w-3" aria-hidden="true" />
-              <span>TOOL_EXECUTION</span>
-            </span>
+      <footer className="flex flex-wrap items-center gap-2 text-xs">
+        {typeof event.duration_ms === 'number' && (
+          <span className="rounded bg-slate-700/60 px-1.5 py-0.5 tabular-nums text-slate-300">
+            {Math.round(event.duration_ms)}ms
+          </span>
+        )}
+        <span
+          className={clsx(
+            'rounded px-1.5 py-0.5 font-semibold ring-1 ring-inset',
+            isError
+              ? 'bg-red-500/15 text-red-300 ring-red-500/40'
+              : 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/40',
           )}
-
-          {event.tool_name && (
-            <span className="font-mono text-xs font-semibold text-[#111827]">
-              {event.tool_name}
-            </span>
-          )}
-
-          {event.provider && (
-            <span className="rounded-md border border-[#e2e8e5] bg-[#f4f7f6] px-2 py-0.5 font-mono text-[11px] text-[#52606d]">
-              {event.provider}
-            </span>
-          )}
-        </div>
-
-        <span className="font-mono text-[11px] text-[#64748b]">
-          {formatEventTime(event.timestamp)}
+        >
+          {event.status}
         </span>
-      </div>
-
-      {/* Arguments preview — strictly React text node (REQ-11.8) */}
-      <div className="mt-2.5">
-        <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-lg border border-[#e5eae8] bg-[#f4f7f6] p-2.5 font-mono text-xs text-[#1e293b]">
-          {event.arguments_preview || "(empty preview)"}
-        </pre>
-      </div>
-
-      {/* Bottom row: duration_ms, status badge, step_id, correlation_id */}
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#64748b]">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <span className="inline-flex items-center gap-1 font-mono font-medium text-[#334155]">
-            <Clock className="h-3 w-3 text-[#94a3b8]" aria-hidden="true" />
-            {`${event.duration_ms} ms`}
-          </span>
-
-          <span
-            className={`inline-flex items-center rounded-md px-2 py-0.5 font-mono font-semibold ${
-              isError
-                ? "border border-red-200 bg-red-50 text-red-700"
-                : "border border-emerald-200 bg-emerald-50 text-emerald-800"
-            }`}
-          >
-            {event.status}
-          </span>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3 font-mono text-[#64748b]">
-          <span>{`step: ${event.step_id}`}</span>
-          <span>{`corr: ${event.correlation_id}`}</span>
-        </div>
-      </div>
+        <span className="ml-auto truncate font-mono text-slate-500" title={event.correlation_id}>
+          {event.correlation_id}
+        </span>
+      </footer>
     </article>
-  );
+  )
 }
