@@ -1,310 +1,163 @@
-"use client";
-
+import clsx from 'clsx'
+import { Activity, HeartPulse, Layers, PackageX, type LucideIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { useNow } from '../hooks/useNow'
 import {
-  Activity,
-  AlertTriangle,
-  HeartPulse,
-  ListChecks,
-  ShieldAlert,
-  ShieldCheck,
-} from "lucide-react";
-import { computeHealth } from "@/types/health";
-import type { HealthStatus, RunRecord, StoredEvent } from "@/types/types";
+  computeHealth,
+  DEFAULT_HEARTBEAT_INTERVAL_SEC,
+  MISSED_HEARTBEATS_BEFORE_UNHEALTHY,
+} from '../types/health'
+import type { HealthStatus, RunRecord, StoredEvent } from '../types/types'
+import { isStepEvent } from '../utils/events'
+import { formatDuration, formatTimestamp, parseTimestamp } from '../utils/format'
+import { RunStatusBadge } from './RunStatusBadge'
 
-export interface LiveDashboardProps {
-  selectedRun: RunRecord | null;
-  runs: RunRecord[];
-  events: StoredEvent[];
-  now: Date;
-}
-
-function isRunEnded(run: RunRecord): boolean {
-  return run.status === "ended" || run.ended_at !== null;
-}
-
-function formatTimestamp(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleString(undefined, {
-    month: "short",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  });
-}
-
-function formatElapsed(startedAt: string, endRef: Date): string {
-  const startMs = new Date(startedAt).getTime();
-  if (Number.isNaN(startMs)) return "—";
-  const totalSec = Math.max(0, Math.floor((endRef.getTime() - startMs) / 1000));
-  const hours = Math.floor(totalSec / 3600);
-  const minutes = Math.floor((totalSec % 3600) / 60);
-  const seconds = totalSec % 60;
-  if (hours > 0) {
-    return `${hours}h ${String(minutes).padStart(2, "0")}m ${String(seconds).padStart(2, "0")}s`;
-  }
-  return `${minutes}m ${String(seconds).padStart(2, "0")}s`;
+interface LiveDashboardProps {
+  // null when no single run is selected ("All Runs", or runs not loaded yet).
+  run: RunRecord | null
+  events: StoredEvent[]
+  heartbeatIntervalSec?: number
 }
 
 export function LiveDashboard({
-  selectedRun,
-  runs,
+  run,
   events,
-  now,
+  heartbeatIntervalSec = DEFAULT_HEARTBEAT_INTERVAL_SEC,
 }: LiveDashboardProps) {
-  const activeRuns = runs.filter((run) => !isRunEnded(run));
+  const now = useNow()
 
-  // Card 1: Run Status
-  const selectedEnded = selectedRun ? isRunEnded(selectedRun) : false;
-  const elapsedEndRef =
-    selectedRun && selectedRun.ended_at
-      ? new Date(selectedRun.ended_at)
-      : now;
-
-  // Card 2: Heartbeat Health (NEVER call computeHealth(null))
-  let healthState: HealthStatus | "idle";
-  let healthSubtitle: string;
-
-  if (selectedRun !== null) {
-    const computed = computeHealth(selectedRun, 5, now);
-    healthState = computed;
-
-    if (computed === "ended") {
-      healthSubtitle = selectedRun.ended_at
-        ? `Ended at ${formatTimestamp(selectedRun.ended_at)}`
-        : "Run has completed";
-    } else if (!selectedRun.last_heartbeat_at) {
-      healthSubtitle = "No heartbeat recorded yet";
-    } else {
-      const ageSec = Math.max(
-        0,
-        (now.getTime() - new Date(selectedRun.last_heartbeat_at).getTime()) /
-          1000
-      );
-      healthSubtitle = `Last heartbeat ${ageSec.toFixed(1)}s ago`;
-    }
-  } else {
-    const unhealthyActive = activeRuns.filter(
-      (run) => computeHealth(run, 5, now) === "unhealthy"
-    );
-    const healthyActive = activeRuns.filter(
-      (run) => computeHealth(run, 5, now) === "healthy"
-    );
-
-    if (unhealthyActive.length > 0) {
-      healthState = "unhealthy";
-      healthSubtitle = `${unhealthyActive.length} of ${activeRuns.length} active ${
-        activeRuns.length === 1 ? "run" : "runs"
-      } missed heartbeat`;
-    } else if (healthyActive.length > 0) {
-      healthState = "healthy";
-      healthSubtitle = `All ${healthyActive.length} active ${
-        healthyActive.length === 1 ? "run" : "runs"
-      } within <15s window`;
-    } else {
-      healthState = "idle";
-      healthSubtitle =
-        runs.length > 0 ? "No currently active runs" : "Waiting for runs";
-    }
-  }
-
-  // Card 3: Telemetry Integrity
-  const droppedCount =
-    selectedRun !== null
-      ? selectedRun.dropped_count
-      : runs.reduce((sum, run) => sum + (run.dropped_count ?? 0), 0);
-  const hasDropped = droppedCount > 0;
-
-  // Card 4: Top-Level Steps (exclude is_transport_detail === true)
-  const topLevelStepsCount = events.filter(
-    (event) => event.is_transport_detail === false
-  ).length;
-  const hiddenTransportCount = events.length - topLevelStepsCount;
-
-  const baseCardShadow =
-    "shadow-[0_1px_2px_rgba(16,24,40,0.04),0_6px_16px_rgba(16,24,40,0.04)]";
+  // TODO(contract): only counts events received by this page (the stream
+  // backfills at most 200), so very long runs may be under-counted.
+  const stepCount = events.filter(isStepEvent).length
 
   return (
-    <section
-      aria-label="Live Telemetry Dashboard"
-      className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
-    >
-      {/* Card 1: Run Status */}
-      <div
-        className={`rounded-2xl border border-[#e2e8e5] bg-white p-5 ${baseCardShadow}`}
-      >
-        <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.08em] text-[#52606d]">
-          <span>Run Status</span>
-          <Activity className="h-4 w-4 text-[#2563eb]" aria-hidden="true" />
-        </div>
+    <section aria-label="Live dashboard" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <DashboardCard icon={Activity} title="Run Status">
+        {run ? <RunStatusContent run={run} now={now} /> : <NoRunSelected />}
+      </DashboardCard>
 
-        {selectedRun !== null ? (
-          <div className="mt-3 space-y-2">
-            <div className="flex items-center gap-2">
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
-                  selectedEnded
-                    ? "border-slate-200 bg-slate-100 text-slate-600"
-                    : "border-emerald-200 bg-emerald-50 text-emerald-800"
-                }`}
-              >
-                <span
-                  className={`h-2 w-2 rounded-full ${
-                    selectedEnded
-                      ? "bg-slate-400"
-                      : "animate-pulse bg-emerald-500"
-                  }`}
-                />
-                {selectedEnded ? "ENDED" : "ACTIVE"}
-              </span>
-              <span className="font-mono text-xs font-medium text-[#334155]">
-                {formatElapsed(selectedRun.started_at, elapsedEndRef)}
-              </span>
-            </div>
-            <p className="truncate font-mono text-xs text-[#64748b]">
-              {`Started: ${formatTimestamp(selectedRun.started_at)}`}
-            </p>
-          </div>
-        ) : (
-          <div className="mt-3 space-y-1.5">
-            <p className="text-lg font-bold tracking-tight text-[#111827]">
-              {`${activeRuns.length} Active / ${runs.length} Total Runs`}
-            </p>
-            <p className="text-xs text-[#64748b]">
-              Aggregated across all tracked runs
-            </p>
-          </div>
-        )}
-      </div>
-
-      {/* Card 2: Heartbeat Health */}
-      <div
-        className={`rounded-2xl border p-5 transition-colors ${baseCardShadow} ${
-          healthState === "unhealthy"
-            ? "border-red-300 bg-red-50/90"
-            : healthState === "healthy"
-              ? "border-emerald-200 bg-white"
-              : "border-[#e2e8e5] bg-white"
-        }`}
-      >
-        <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.08em] text-[#52606d]">
-          <span>Heartbeat Health</span>
-          <HeartPulse
-            className={`h-4 w-4 ${
-              healthState === "unhealthy"
-                ? "animate-pulse text-red-600"
-                : healthState === "healthy"
-                  ? "text-[#16805c]"
-                  : "text-[#94a3b8]"
-            }`}
-            aria-hidden="true"
+      <DashboardCard icon={HeartPulse} title="Health">
+        {run ? (
+          <HealthContent
+            health={computeHealth(run, heartbeatIntervalSec, now)}
+            run={run}
+            now={now}
+            thresholdSec={MISSED_HEARTBEATS_BEFORE_UNHEALTHY * heartbeatIntervalSec}
           />
-        </div>
+        ) : (
+          <NoRunSelected />
+        )}
+      </DashboardCard>
 
-        <div className="mt-3 space-y-1.5">
-          {healthState === "healthy" && (
-            <p className="text-sm font-bold tracking-wide text-[#16805c]">
-              HEALTHY (&lt;15s)
-            </p>
-          )}
-          {healthState === "unhealthy" && (
-            <p className="animate-pulse text-sm font-bold tracking-wide text-red-700">
-              UNHEALTHY — MISSED HEARTBEAT
-            </p>
-          )}
-          {healthState === "ended" && (
-            <p className="text-sm font-bold tracking-wide text-[#64748b]">
-              ENDED
-            </p>
-          )}
-          {healthState === "idle" && (
-            <p className="text-sm font-bold tracking-wide text-[#64748b]">
-              ENDED / IDLE
-            </p>
-          )}
-          <p className="text-xs text-[#64748b]">{healthSubtitle}</p>
-        </div>
-      </div>
+      <DashboardCard icon={PackageX} title="Telemetry Health">
+        {run ? <DroppedContent droppedCount={run.dropped_count} /> : <NoRunSelected />}
+      </DashboardCard>
 
-      {/* Card 3: Telemetry Integrity */}
-      <div
-        className={`rounded-2xl border p-5 ${baseCardShadow} ${
-          hasDropped
-            ? "border-amber-300 bg-amber-50/90"
-            : "border-[#e2e8e5] bg-white"
-        }`}
-      >
-        <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.08em] text-[#52606d]">
-          <span>Telemetry Integrity</span>
-          {hasDropped ? (
-            <ShieldAlert
-              className="h-4 w-4 text-amber-600"
-              aria-hidden="true"
-            />
-          ) : (
-            <ShieldCheck
-              className="h-4 w-4 text-[#16805c]"
-              aria-hidden="true"
-            />
-          )}
-        </div>
-
-        <div className="mt-3 space-y-1.5">
-          <div className="flex items-baseline gap-2">
-            <span
-              className={`font-mono text-2xl font-bold tracking-tight ${
-                hasDropped ? "text-amber-800" : "text-[#111827]"
-              }`}
-            >
-              {droppedCount}
-            </span>
-            <span className="text-xs text-[#64748b]">dropped events</span>
-          </div>
-          {hasDropped ? (
-            <p className="flex items-center gap-1.5 text-xs font-medium text-amber-800">
-              <AlertTriangle
-                className="h-3.5 w-3.5 shrink-0 text-amber-600"
-                aria-hidden="true"
-              />
-              <span>Queue overflow warning — events dropped</span>
-            </p>
-          ) : (
-            <p className="text-xs font-medium text-[#16805c]">
-              Zero telemetry drops reported
-            </p>
-          )}
-        </div>
-      </div>
-
-      {/* Card 4: Top-Level Steps */}
-      <div
-        className={`rounded-2xl border border-[#e2e8e5] bg-white p-5 ${baseCardShadow}`}
-      >
-        <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.08em] text-[#52606d]">
-          <span>Top-Level Steps</span>
-          <ListChecks className="h-4 w-4 text-[#113028]" aria-hidden="true" />
-        </div>
-
-        <div className="mt-3 space-y-1.5">
-          <div className="flex items-baseline gap-2">
-            <span className="font-mono text-2xl font-bold tracking-tight text-[#111827]">
-              {topLevelStepsCount}
-            </span>
-            <span className="text-xs text-[#64748b]">
-              {topLevelStepsCount === 1 ? "step" : "steps"}
-            </span>
-          </div>
-          <p className="text-xs text-[#64748b]">
-            {hiddenTransportCount > 0
-              ? `Excludes ${hiddenTransportCount} nested HTTP transport ${
-                  hiddenTransportCount === 1 ? "detail" : "details"
-                }`
-              : "LLM calls & tool executions"}
-          </p>
-        </div>
-      </div>
+      <DashboardCard icon={Layers} title="Total Steps">
+        <p className="text-3xl font-semibold tabular-nums">{stepCount}</p>
+        <p className="mt-1 text-sm text-slate-400">
+          LLM calls + tool executions{run ? '' : ' across all runs'}
+        </p>
+      </DashboardCard>
     </section>
-  );
+  )
+}
+
+interface DashboardCardProps {
+  icon: LucideIcon
+  title: string
+  children: ReactNode
+}
+
+function DashboardCard({ icon: Icon, title, children }: DashboardCardProps) {
+  return (
+    <div className="rounded-xl border border-slate-700 bg-slate-800/60 p-4 shadow-sm">
+      <h2 className="mb-3 flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-slate-400">
+        <Icon className="h-4 w-4 text-indigo-400" aria-hidden="true" />
+        {title}
+      </h2>
+      {children}
+    </div>
+  )
+}
+
+function NoRunSelected() {
+  return <p className="text-sm text-slate-500">Select a run to see this metric.</p>
+}
+
+function RunStatusContent({ run, now }: { run: RunRecord; now: Date }) {
+  const startedMs = parseTimestamp(run.started_at)
+  const endMs = run.status === 'active' ? now.getTime() : parseTimestamp(run.ended_at)
+  const elapsed = startedMs !== null && endMs !== null ? formatDuration(endMs - startedMs) : '—'
+
+  return (
+    <>
+      <RunStatusBadge status={run.status} />
+      <p className="mt-2 text-2xl font-semibold tabular-nums">{elapsed}</p>
+      <p className="mt-1 text-sm text-slate-400">Started {formatTimestamp(run.started_at)}</p>
+    </>
+  )
+}
+
+const HEALTH_BADGE: Record<HealthStatus, { label: string; className: string }> = {
+  healthy: { label: 'HEALTHY', className: 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/40' },
+  unhealthy: {
+    label: 'UNHEALTHY – MISSED HEARTBEAT',
+    className: 'animate-pulse bg-red-500/20 text-red-300 ring-red-500/60',
+  },
+  ended: { label: 'ENDED', className: 'bg-slate-500/15 text-slate-300 ring-slate-500/40' },
+}
+
+interface HealthContentProps {
+  health: HealthStatus
+  run: RunRecord
+  now: Date
+  thresholdSec: number
+}
+
+function HealthContent({ health, run, now, thresholdSec }: HealthContentProps) {
+  const badge = HEALTH_BADGE[health]
+  const lastHeartbeatMs = parseTimestamp(run.last_heartbeat_at)
+  const heartbeatAge =
+    lastHeartbeatMs === null ? 'No heartbeat received' : `Last heartbeat ${formatDuration(now.getTime() - lastHeartbeatMs)} ago`
+
+  let detail: string
+  if (health === 'ended') {
+    detail = run.status === 'failed' ? 'Agent run failed.' : 'Agent finished execution.'
+  } else if (health === 'unhealthy') {
+    detail = `Warning: agent process may be hung (no heartbeat within ${thresholdSec}s).`
+  } else {
+    detail = `Heartbeat within the ${thresholdSec}s window.`
+  }
+
+  return (
+    <>
+      <span
+        className={clsx(
+          'inline-flex rounded-md px-2 py-1 text-xs font-bold tracking-wide ring-1 ring-inset',
+          badge.className,
+        )}
+      >
+        {badge.label}
+      </span>
+      <p className="mt-2 text-sm text-slate-300">{detail}</p>
+      {health !== 'ended' && <p className="mt-1 text-xs text-slate-500">{heartbeatAge}</p>}
+    </>
+  )
+}
+
+// TODO(contract): confirm with Cooray whether dropped_count is cumulative for
+// the run or per heartbeat window.
+function DroppedContent({ droppedCount }: { droppedCount: number }) {
+  const hasDrops = droppedCount > 0
+  return (
+    <>
+      <p className={clsx('text-3xl font-semibold tabular-nums', hasDrops ? 'text-amber-300' : 'text-emerald-300')}>
+        {droppedCount}
+      </p>
+      <p className="mt-1 text-sm text-slate-400">
+        {hasDrops ? 'Telemetry events dropped by the worker' : 'No telemetry dropped'}
+      </p>
+    </>
+  )
 }

@@ -1,38 +1,30 @@
-"use client";
+import { LoaderCircle, WifiOff } from 'lucide-react'
+import { STREAM_CLOSED_MESSAGE } from '../hooks/useEventStream'
 
-import { Loader2 } from "lucide-react";
-
-export interface DisconnectedBannerProps {
-  isConnected: boolean;
-  connectionError?: string | null;
+interface DisconnectedBannerProps {
+  isConnected: boolean
+  connectionError: string | null
 }
 
-export function DisconnectedBanner({
-  isConnected,
-  connectionError,
-}: DisconnectedBannerProps) {
-  if (isConnected) {
-    return null;
-  }
+export function DisconnectedBanner({ isConnected, connectionError }: DisconnectedBannerProps) {
+  // Waiting for the very first connection is not a "lost" connection, so the
+  // banner appears only after the stream has reported an error.
+  if (isConnected || connectionError === null) return null
+
+  const willRetry = connectionError !== STREAM_CLOSED_MESSAGE
 
   return (
     <div
       role="status"
       aria-live="polite"
-      className="sticky top-0 z-50 flex items-center justify-center gap-2.5 border-b border-red-200 bg-red-50/95 px-4 py-2 text-xs font-medium text-red-900 backdrop-blur"
+      className="sticky top-0 z-50 flex items-center justify-center gap-2 border-b border-amber-500/40 bg-amber-950/90 px-4 py-2 text-sm text-amber-200 backdrop-blur"
     >
-      <Loader2
-        className="h-4 w-4 shrink-0 animate-spin text-red-600"
-        aria-hidden="true"
-      />
-      <span>
-        Backend stream disconnected. Reconnecting via SSE (Last-Event-ID)...
-      </span>
-      {connectionError && (
-        <span className="hidden font-mono text-[11px] text-red-700/80 md:inline">
-          {`(${connectionError})`}
-        </span>
+      {willRetry ? (
+        <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+      ) : (
+        <WifiOff className="h-4 w-4" aria-hidden="true" />
       )}
+      {connectionError}
     </div>
-  );
+  )
 }
