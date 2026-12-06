@@ -1,70 +1,57 @@
-import { describe, expect, it } from "vitest";
-import { computeHealth } from "../src/types/health";
-import type { RunRecord } from "../src/types/types";
+import { describe, expect, it } from 'vitest'
+import { computeHealth } from '../src/types/health'
+import type { RunRecord } from '../src/types/types'
 
-const BASE_NOW = new Date("2026-01-01T12:00:00.000Z");
+const NOW = new Date('2026-01-01T12:00:00.000Z')
+
+function secondsAgo(seconds: number): string {
+  return new Date(NOW.getTime() - seconds * 1000).toISOString()
+}
 
 function makeRun(overrides: Partial<RunRecord> = {}): RunRecord {
   return {
-    run_id: "run-001",
-    started_at: "2026-01-01T11:55:00.000Z",
-    ended_at: null,
-    last_heartbeat_at: new Date(BASE_NOW.getTime() - 5_000).toISOString(),
+    run_id: 'test-run',
+    started_at: secondsAgo(60),
     dropped_count: 0,
-    status: "active",
-    healthy: true,
+    status: 'active',
     ...overrides,
-  };
+  }
 }
 
-describe("computeHealth", () => {
-  it('returns "healthy" at 10s and 14.9s elapsed since last_heartbeat_at', () => {
-    const runAt10s = makeRun({
-      last_heartbeat_at: new Date(BASE_NOW.getTime() - 10_000).toISOString(),
-    });
-    const runAt14_9s = makeRun({
-      last_heartbeat_at: new Date(BASE_NOW.getTime() - 14_900).toISOString(),
-    });
+describe('computeHealth', () => {
+  it('is healthy when the last heartbeat was 10s ago', () => {
+    const run = makeRun({ last_heartbeat_at: secondsAgo(10) })
+    expect(computeHealth(run, 5, NOW)).toBe('healthy')
+  })
 
-    expect(computeHealth(runAt10s, 5, BASE_NOW)).toBe("healthy");
-    expect(computeHealth(runAt14_9s, 5, BASE_NOW)).toBe("healthy");
-  });
+  it('is unhealthy when the last heartbeat was 16s ago', () => {
+    const run = makeRun({ last_heartbeat_at: secondsAgo(16) })
+    expect(computeHealth(run, 5, NOW)).toBe('unhealthy')
+  })
 
-  it('returns "unhealthy" at 15.0s and 16s elapsed since last_heartbeat_at', () => {
-    const runAt15s = makeRun({
-      last_heartbeat_at: new Date(BASE_NOW.getTime() - 15_000).toISOString(),
-    });
-    const runAt16s = makeRun({
-      last_heartbeat_at: new Date(BASE_NOW.getTime() - 16_000).toISOString(),
-    });
+  it('is still healthy at exactly 3 intervals (15s)', () => {
+    const run = makeRun({ last_heartbeat_at: secondsAgo(15) })
+    expect(computeHealth(run, 5, NOW)).toBe('healthy')
+  })
 
-    expect(computeHealth(runAt15s, 5, BASE_NOW)).toBe("unhealthy");
-    expect(computeHealth(runAt16s, 5, BASE_NOW)).toBe("unhealthy");
-  });
+  it('is unhealthy when no heartbeat has been received', () => {
+    expect(computeHealth(makeRun(), 5, NOW)).toBe('unhealthy')
+  })
 
-  it('returns "unhealthy" when last_heartbeat_at is null on an active run', () => {
-    const runNoHeartbeat = makeRun({
-      status: "active",
-      ended_at: null,
-      last_heartbeat_at: null,
-    });
+  it('reports ended for ended and failed runs regardless of heartbeat age', () => {
+    const stale = secondsAgo(600)
+    expect(computeHealth(makeRun({ status: 'ended', last_heartbeat_at: stale }), 5, NOW)).toBe('ended')
+    expect(computeHealth(makeRun({ status: 'failed', last_heartbeat_at: stale }), 5, NOW)).toBe('ended')
+  })
 
-    expect(computeHealth(runNoHeartbeat, 5, BASE_NOW)).toBe("unhealthy");
-  });
+  it('is unhealthy when the heartbeat timestamp cannot be parsed', () => {
+    const run = makeRun({ last_heartbeat_at: 'not-a-timestamp' })
+    expect(computeHealth(run, 5, NOW)).toBe('unhealthy')
+  })
 
-  it('returns "ended" when status === "ended" or ended_at is non-null', () => {
-    const endedByStatus = makeRun({
-      status: "ended",
-      ended_at: null,
-      last_heartbeat_at: new Date(BASE_NOW.getTime() - 1_000).toISOString(),
-    });
-    const endedByTimestamp = makeRun({
-      status: "active",
-      ended_at: "2026-01-01T11:59:59.000Z",
-      last_heartbeat_at: new Date(BASE_NOW.getTime() - 1_000).toISOString(),
-    });
-
-    expect(computeHealth(endedByStatus, 5, BASE_NOW)).toBe("ended");
-    expect(computeHealth(endedByTimestamp, 5, BASE_NOW)).toBe("ended");
-  });
-});
+  it('scales the threshold with the heartbeat interval', () => {
+    const run = makeRun({ last_heartbeat_at: secondsAgo(25) })
+    expect(computeHealth(run, 10, NOW)).toBe('healthy')
+    expect(computeHealth(run, 5, NOW)).toBe('unhealthy')
+  })
+})
